@@ -15,7 +15,6 @@ st.markdown("""
         background: #f8f9fa; border-radius: 12px; padding: 14px 16px;
         border-left: 5px solid #1f77b4;
     }
-    table td {font-size: 0.9rem;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -117,7 +116,7 @@ with k4:
 
 st.divider()
 
-# ---------- 4. Visualizations ----------
+# ---------- 4. Visualizations (ปลอดภัย 100% ไม่พึ่งฟังก์ชันย่อ) ----------
 t1, t2 = st.tabs(["📈 สรุปตามสถานะ", "🏛️ สรุปตามหน่วยงาน"])
 
 with t1:
@@ -125,23 +124,32 @@ with t1:
         st.warning("ไม่มีข้อมูลตรงกับตัวกรองที่เลือก")
     else:
         g = view.groupby("_สถานะ").agg(
-            จำนวนงาน=("_ชื่อ", "count"), วงเงิน=("_วงเงิน", "sum"),
+            จำนวนงาน=("_ชื่อ", "count"), 
+            วงเงินรวม=("_วงเงิน", "sum")
         ).reset_index()
-        g = g.set_index("_สถานะ")
-        st.bar_chart(g[["จำนวนงาน"]], horizontal=True)
-        st.bar_chart(g[["วงเงิน"]], horizontal=True)
+        
+        st.subheader("📊 ตารางและสัดส่วนแยกตามสถานะ")
         st.dataframe(g, use_container_width=True)
+        
+        # ใช้แท่งกราฟแบบตรง ป้องกัน KeyError ขาดคอลัมน์
+        chart_data = g.set_index("_สถานะ")
+        st.bar_chart(chart_data[["จำนวนงาน"]])
+        st.bar_chart(chart_data[["วงเงินรวม"]])
 
 with t2:
     if len(view) == 0:
         st.warning("ไม่มีข้อมูลตรงกับตัวกรองที่เลือก")
     else:
         g2 = view.groupby("_หน่วย").agg(
-            จำนวนงาน=("_ชื่อ", "count"), วงเงิน=("_วงเงิน", "sum"),
-        ).reset_index()
-        g2 = g2.set_index("_หน่วย").sort_values("วงเงิน", ascending=False)
-        st.bar_chart(g2[["วงเงิน"]], horizontal=True)
+            จำนวนงาน=("_ชื่อ", "count"), 
+            วงเงินรวม=("_วงเงิน", "sum")
+        ).reset_index().sort_values("วงเงินรวม", ascending=False)
+        
+        st.subheader("🏛️ ตารางและสัดส่วนแยกตามหน่วยงาน")
         st.dataframe(g2, use_container_width=True)
+        
+        chart_data2 = g2.set_index("_หน่วย")
+        st.bar_chart(chart_data2[["วงเงินรวม"]])
 
 st.divider()
 
