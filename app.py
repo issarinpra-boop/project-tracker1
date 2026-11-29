@@ -103,7 +103,6 @@ st.divider()
 
 # ---------- 3. KPI Strip ----------
 total_amt = view["_วงเงิน"].sum()
-# นับงานที่อนุมัติแล้ว (เช็คคำว่า อนุมัติ ในสถานะ)
 approved = view[view["_สถานะ"].str.contains("อนุมัติ", na=False)]
 
 k1, k2, k3, k4 = st.columns(4)
@@ -127,7 +126,8 @@ with t1:
     else:
         g = view.groupby("_สถานะ").agg(
             จำนวนงาน=("_ชื่อ", "count"), วงเงิน=("_วงเงิน", "sum"),
-        ).sort_values("วงเงิน", ascending=False)
+        ).reset_index()
+        g = g.set_index("_สถานะ")
         st.bar_chart(g[["จำนวนงาน"]], horizontal=True)
         st.bar_chart(g[["วงเงิน"]], horizontal=True)
         st.dataframe(g, use_container_width=True)
@@ -138,7 +138,8 @@ with t2:
     else:
         g2 = view.groupby("_หน่วย").agg(
             จำนวนงาน=("_ชื่อ", "count"), วงเงิน=("_วงเงิน", "sum"),
-        ).sort_values("วงเงิน", ascending=False)
+        ).reset_index()
+        g2 = g2.set_index("_หน่วย").sort_values("วงเงิน", ascending=False)
         st.bar_chart(g2[["วงเงิน"]], horizontal=True)
         st.dataframe(g2, use_container_width=True)
 
