@@ -8,7 +8,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# ---------- ปรับสไตล์มินิมอล + รองรับมือถือ ----------
 st.markdown("""
 <style>
     .block-container {padding-top: 1.5rem; padding-bottom: 2rem; max-width: 100%;}
@@ -21,7 +20,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.title("📊 ระบบติดตามโครงการและงบประมาณ บก.ทท. ปีงบฯ 2570")
-st.caption("อัปโหลดไฟล์ Excel โครงสร้างตารางราบ (ลำดับ | ชื่อโครงการ | หน่วยงาน | วงเงิน | สถานะ | หมายเหตุ)")
 
 # ---------- 1. File Uploader ----------
 uploaded = st.file_uploader(
@@ -35,7 +33,10 @@ if uploaded is None:
     st.stop()
 
 try:
-    df = pd.read_excel(uploaded)
+    # อ่านชีตแรกก่อน
+    xls = pd.ExcelFile(uploaded)
+    sheet_name = st.selectbox("📂 เลือกชีต (Sheet) ในไฟล์ Excel", xls.sheet_names)
+    df = pd.read_excel(uploaded, sheet_name=sheet_name)
 except Exception as e:
     st.error(f"อ่านไฟล์ไม่สำเร็จ: {e}")
     st.stop()
@@ -44,25 +45,30 @@ if df.empty:
     st.error("ไฟล์ว่างเปล่า ไม่มีข้อมูล")
     st.stop()
 
-# ---------- ตรวจหาคอลัมน์อัตโนมัติ ----------
-def find_col(keywords):
-    for c in df.columns:
-        if any(k in str(c) for k in keywords):
-            return c
-    return None
+# ทำความสะอาดหัวตารางเบื้องต้น
+df.columns = [str(c).strip() for c in df.columns]
 
-col_name = find_col(["ชื่อโครงการ", "ชื่องาน", "งาน", "ชื่อ"]) or df.columns[1]
-col_unit = find_col(["หน่วย"]) or df.columns[2]
-col_amt  = find_col(["วงเงิน", "งบ"]) or df.columns[3]
-col_stat = find_col(["สถานะ"]) or df.columns[4]
-col_note = find_col(["หมายเหตุ", "ปัญหา", "Note"])
+st.write("---")
+st.subheader("⚙️ กำหนดคอลัมน์ข้อมูลให้ตรงกับตารางของคุณ")
+cols = list(df.columns)
 
+c_a, c_b, c_c, c_d, c_e = st.columns(5)
+with c_a:
+    col_name = st.selectbox("ชื่องาน / โครงการ", cols, index=1 if len(cols)>1 else 0)
+with c_b:
+    col_unit = st.selectbox("หน่วยงาน", cols, index=2 if len(cols)>2 else 0)
+with c_c:
+    col_amt = st.selectbox("วงเงิน / งบประมาณ", cols, index=3 if len(cols)>3 else 0)
+with c_d:
+    col_stat = st.selectbox("สถานะโครงการ", cols, index=4 if len(cols)>4 else 0)
+with c_e:
+    col_note = st.selectbox("หมายเหตุ / ปัญหา", cols, index=5 if len(cols)>5 else 0)
+
+# แปลงข้อมูลเตรียมประมวลผล
 df["_ชื่อ"] = df[col_name].astype(str)
-# แปลงหน่วยงานเป็น String ป้องกัน Type Error
 df["_หน่วย"] = df[col_unit].fillna("-").astype(str).str.strip()
 df["_สถานะ"] = df[col_stat].fillna("").astype(str).str.strip() if col_stat else ""
 
-# แปลงวงเงินเป็นตัวเลข (รองรับลูกน้ำ / ข้อความ)
 df["_วงเงิน"] = (
     pd.to_numeric(
         df[col_amt].astype(str).str.replace(",", "").str.extract(r"([\d]+\.?\d*)")[0],
@@ -70,9 +76,8 @@ df["_วงเงิน"] = (
     ).fillna(0)
 )
 df["_หมายเหตุ"] = df[col_note].fillna("").astype(str).str.strip() if col_note else ""
-df = df[df["_ชื่อ"].str.strip().isin(["", "nan"]) == False].reset_index(drop=True)
+df = df[df["_ชื่อ"].str.strip().isin(["", "nan", "None"]) == False].reset_index(drop=True)
 
-# ---------- แปลงสถานะให้เป็นมาตรฐาน 1-5 อัตโนมัติ ----------
 STATUS_ORDER = [
     "1. เตรียมการ", "2. ตรวจเอกสาร", "3. รออนุมัติแผน",
     "4. ลงนามแล้ว", "5. อนุมัติแล้ว",
@@ -80,7 +85,7 @@ STATUS_ORDER = [
 
 def normalize_status(s):
     s = str(s).strip()
-    if s.startswith(("1", "เตรียม", "หน่วยดำเนิน", "draft", "Draft")):
+    if s.startswith(("1", "เตรียม", "หน่วย", "draft", "Draft")):
         return "1. เตรียมการ"
     if s.startswith(("2", "ตรวจ")):
         return "2. ตรวจเอกสาร"
@@ -94,15 +99,17 @@ def normalize_status(s):
 
 df["_สถานะ"] = df["_สถานะ"].apply(normalize_status)
 
-# ---------- 2. Interactive Filters (แปลงข้อมูลเป็น String ทั้งหมดก่อน sorted) ----------
+st.divider()
+
+# ---------- 2. Interactive Filters ----------
 units = ["ทั้งหมด"] + sorted([str(x) for x in df["_หน่วย"].unique().tolist() if x and x != "nan"])
-c1, c2, c3 = st.columns([2, 2, 2])
-with c1:
-    sel_unit = st.selectbox("🏛️ หน่วยงาน", units)
-with c2:
-    sel_status = st.selectbox("📌 สถานะ", ["ทั้งหมด"] + STATUS_ORDER)
-with c3:
-    keyword = st.text_input("🔍 ค้นหาชื่อโครงการ/หมายเหตุ", "")
+f1, f2, f3 = st.columns([2, 2, 2])
+with f1:
+    sel_unit = st.selectbox("🏛️ กรองตามหน่วยงาน", units)
+with f2:
+    sel_status = st.selectbox("📌 กรองตามสถานะ", ["ทั้งหมด"] + STATUS_ORDER)
+with f3:
+    keyword = st.text_input("🔍 ค้นหาคำในชื่องาน/หมายเหตุ", "")
 
 view = df.copy()
 if sel_unit != "ทั้งหมด":
@@ -121,18 +128,18 @@ approved = view[view["_สถานะ"] == "5. อนุมัติแล้�
 
 k1, k2, k3, k4 = st.columns(4)
 with k1:
-    st.metric("💰 วงเงินรวม (บาท)", f"{total_amt:,.0f}")
+    st.metric("💰 วงเงินรวม", f"{total_amt:,.0f} ฿")
 with k2:
-    st.metric("📋 จำนวนงาน", f"{len(view):,}")
+    st.metric("📋 จำนวนงาน", f"{len(view):,} รายการ")
 with k3:
-    st.metric("✅ อนุมัติแล้ว", f"{len(approved):,} งาน / {approved['_วงเงิน'].sum():,.0f} ฿")
+    st.metric("✅ อนุมัติแล้ว", f"{len(approved):,} งาน")
 with k4:
-    st.metric("⏳ ยังไม่ผ่านอนุมัติ", f"{len(view) - len(approved):,} งาน")
+    st.metric("⏳ ยังไม่ผ่าน", f"{len(view) - len(approved):,} งาน")
 
 st.divider()
 
 # ---------- 4. Visualizations ----------
-t1, t2 = st.tabs(["📈 ตามขั้นตอน (Funnel)", "🏛️ ตามหน่วยงาน"])
+t1, t2 = st.tabs(["📈 สรุปตามขั้นตอน (Funnel)", "🏛️ สรุปตามหน่วยงาน"])
 
 with t1:
     if len(view) == 0:
@@ -158,13 +165,12 @@ with t2:
 st.divider()
 
 # ---------- 5. Issue Log Table ----------
-st.subheader("🚨 รายการต้องติดตาม (มีปัญหา/หมายเหตุ)")
-
+st.subheader("🚨 รายการต้องติดตาม (มีหมายเหตุ/ปัญหา)")
 issue = view[view["_หมายเหตุ"].str.strip() != ""].copy()
 if issue.empty:
-    st.success("✅ ไม่พบรายการที่มีหมายเหตุปัญหาในข้อมูลที่กรองอยู่")
+    st.success("✅ ไม่พบรายการที่มีหมายเหตุปัญหา")
 else:
-    issue_out = issue[["_ชื่อ", "_หน่วย", "_สถานะ", "_วงเงิน", "_หมายเหตุ"]].copy()
-    issue_out.columns = ["ชื่องาน", "หน่วย", "สถานะ", "วงเงิน (บาท)", "หมายเหตุ/ปัญหา"]
+    issue_out = issue[[col_name, col_unit, "_สถานะ", col_amt, col_note]].copy()
+    issue_out.columns = ["ชื่องาน", "หน่วย", "สถานะ", "วงเงิน", "หมายเหตุ/ปัญหา"]
     st.dataframe(issue_out, use_container_width=True, height=400)
-    st.caption(f"พบ {len(issue_out)} รายการที่มีหมายเหตุปัญหา")
+    st.caption(f"พบ {len(issue_out)} รายการที่มีหมายเหตุ")
