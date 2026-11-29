@@ -33,7 +33,6 @@ if uploaded is None:
     st.stop()
 
 try:
-    # อ่านชีตแรกก่อน
     xls = pd.ExcelFile(uploaded)
     sheet_name = st.selectbox("📂 เลือกชีต (Sheet) ในไฟล์ Excel", xls.sheet_names)
     df = pd.read_excel(uploaded, sheet_name=sheet_name)
@@ -45,7 +44,6 @@ if df.empty:
     st.error("ไฟล์ว่างเปล่า ไม่มีข้อมูล")
     st.stop()
 
-# ทำความสะอาดหัวตารางเบื้องต้น
 df.columns = [str(c).strip() for c in df.columns]
 
 st.write("---")
@@ -67,7 +65,7 @@ with c_e:
 # แปลงข้อมูลเตรียมประมวลผล
 df["_ชื่อ"] = df[col_name].astype(str)
 df["_หน่วย"] = df[col_unit].fillna("-").astype(str).str.strip()
-df["_สถานะ"] = df[col_stat].fillna("").astype(str).str.strip() if col_stat else ""
+df["_สถานะ"] = df[col_stat].fillna("ไม่ระบุ").astype(str).str.strip() if col_stat else "ไม่ระบุ"
 
 df["_วงเงิน"] = (
     pd.to_numeric(
@@ -78,36 +76,17 @@ df["_วงเงิน"] = (
 df["_หมายเหตุ"] = df[col_note].fillna("").astype(str).str.strip() if col_note else ""
 df = df[df["_ชื่อ"].str.strip().isin(["", "nan", "None"]) == False].reset_index(drop=True)
 
-STATUS_ORDER = [
-    "1. เตรียมการ", "2. ตรวจเอกสาร", "3. รออนุมัติแผน",
-    "4. ลงนามแล้ว", "5. อนุมัติแล้ว",
-]
-
-def normalize_status(s):
-    s = str(s).strip()
-    if s.startswith(("1", "เตรียม", "หน่วย", "draft", "Draft")):
-        return "1. เตรียมการ"
-    if s.startswith(("2", "ตรวจ")):
-        return "2. ตรวจเอกสาร"
-    if s.startswith(("3", "รอ", "เสนอ")):
-        return "3. รออนุมัติแผน"
-    if s.startswith(("4", "ลงนาม", "นำเรียน")):
-        return "4. ลงนามแล้ว"
-    if s.startswith(("5", "อนุมัติ")):
-        return "5. อนุมัติแล้ว"
-    return "1. เตรียมการ"
-
-df["_สถานะ"] = df["_สถานะ"].apply(normalize_status)
-
 st.divider()
 
 # ---------- 2. Interactive Filters ----------
 units = ["ทั้งหมด"] + sorted([str(x) for x in df["_หน่วย"].unique().tolist() if x and x != "nan"])
+statuses = ["ทั้งหมด"] + sorted([str(x) for x in df["_สถานะ"].unique().tolist() if x and x != "nan"])
+
 f1, f2, f3 = st.columns([2, 2, 2])
 with f1:
     sel_unit = st.selectbox("🏛️ กรองตามหน่วยงาน", units)
 with f2:
-    sel_status = st.selectbox("📌 กรองตามสถานะ", ["ทั้งหมด"] + STATUS_ORDER)
+    sel_status = st.selectbox("📌 กรองตามสถานะ", statuses)
 with f3:
     keyword = st.text_input("🔍 ค้นหาคำในชื่องาน/หมายเหตุ", "")
 
@@ -124,7 +103,8 @@ st.divider()
 
 # ---------- 3. KPI Strip ----------
 total_amt = view["_วงเงิน"].sum()
-approved = view[view["_สถานะ"] == "5. อนุมัติแล้ว"]
+# นับงานที่อนุมัติแล้ว (เช็คคำว่า อนุมัติ ในสถานะ)
+approved = view[view["_สถานะ"].str.contains("อนุมัติ", na=False)]
 
 k1, k2, k3, k4 = st.columns(4)
 with k1:
@@ -139,7 +119,7 @@ with k4:
 st.divider()
 
 # ---------- 4. Visualizations ----------
-t1, t2 = st.tabs(["📈 สรุปตามขั้นตอน (Funnel)", "🏛️ สรุปตามหน่วยงาน"])
+t1, t2 = st.tabs(["📈 สรุปตามสถานะ", "🏛️ สรุปตามหน่วยงาน"])
 
 with t1:
     if len(view) == 0:
@@ -147,7 +127,7 @@ with t1:
     else:
         g = view.groupby("_สถานะ").agg(
             จำนวนงาน=("_ชื่อ", "count"), วงเงิน=("_วงเงิน", "sum"),
-        ).reindex(STATUS_ORDER).fillna(0)
+        ).sort_values("วงเงิน", ascending=False)
         st.bar_chart(g[["จำนวนงาน"]], horizontal=True)
         st.bar_chart(g[["วงเงิน"]], horizontal=True)
         st.dataframe(g, use_container_width=True)
