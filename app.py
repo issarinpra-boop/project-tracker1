@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 
@@ -59,8 +58,9 @@ col_stat = find_col(["สถานะ"]) or df.columns[4]
 col_note = find_col(["หมายเหตุ", "ปัญหา", "Note"])
 
 df["_ชื่อ"] = df[col_name].astype(str)
-df["_หน่วย"] = df[col_unit].astype(str).replace({"nan": "-"})
-df["_สถานะ"] = df[col_stat].astype(str).replace({"nan": ""}) if col_stat else ""
+# แปลงหน่วยงานเป็น String ป้องกัน Type Error
+df["_หน่วย"] = df[col_unit].fillna("-").astype(str).str.strip()
+df["_สถานะ"] = df[col_stat].fillna("").astype(str).str.strip() if col_stat else ""
 
 # แปลงวงเงินเป็นตัวเลข (รองรับลูกน้ำ / ข้อความ)
 df["_วงเงิน"] = (
@@ -69,7 +69,7 @@ df["_วงเงิน"] = (
         errors="coerce",
     ).fillna(0)
 )
-df["_หมายเหตุ"] = df[col_note].astype(str).replace({"nan": "", "None": ""}) if col_note else ""
+df["_หมายเหตุ"] = df[col_note].fillna("").astype(str).str.strip() if col_note else ""
 df = df[df["_ชื่อ"].str.strip().isin(["", "nan"]) == False].reset_index(drop=True)
 
 # ---------- แปลงสถานะให้เป็นมาตรฐาน 1-5 อัตโนมัติ ----------
@@ -90,12 +90,12 @@ def normalize_status(s):
         return "4. ลงนามแล้ว"
     if s.startswith(("5", "อนุมัติ")):
         return "5. อนุมัติแล้ว"
-    return "1. เตรียมการ"  # ไม่ระบุ = ยังอยู่ต้นทาง
+    return "1. เตรียมการ"
 
 df["_สถานะ"] = df["_สถานะ"].apply(normalize_status)
 
-# ---------- 2. Interactive Filters ----------
-units = ["ทั้งหมด"] + sorted(df["_หน่วย"].unique().tolist())
+# ---------- 2. Interactive Filters (แปลงข้อมูลเป็น String ทั้งหมดก่อน sorted) ----------
+units = ["ทั้งหมด"] + sorted([str(x) for x in df["_หน่วย"].unique().tolist() if x and x != "nan"])
 c1, c2, c3 = st.columns([2, 2, 2])
 with c1:
     sel_unit = st.selectbox("🏛️ หน่วยงาน", units)
